@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>小小金库学习乐园 — 一年级语数全科闯关</title>
+  <meta name="description" content="专为小学一年级（6-7岁）设计的语文数学全科互动闯关应用，包含8种适龄交互、语音朗读、错题消灭恢复体力、心愿单零花钱激励与家长后台。" />
+  <meta name="theme-color" content="#FFF9F0" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Noto+Sans+SC:wght@500;700;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles/tokens.css" />
+  <link rel="stylesheet" href="./styles/main.css" />
+</head>
+<body>
+  <div class="device-stage">
+    <div id="app" class="app-shell" role="application" aria-label="小小金库学习乐园">
+      <!-- 主视口内容由 JS 动态渲染 -->
+      <main id="view-root" class="view-root"></main>
+
+      <!-- 底部导航栏（做题时隐藏以保证单题一屏无误触） -->
+      <nav id="bottom-nav" class="bottom-nav" aria-label="主导航">
+        <button type="button" class="nav-item is-active" data-tab="home" id="nav-home">
+          <span class="nav-icon" aria-hidden="true">🏠</span>
+          <span class="nav-label">闯关</span>
+        </button>
+        <button type="button" class="nav-item" data-tab="wishlist" id="nav-wishlist">
+          <span class="nav-icon" aria-hidden="true">🎁</span>
+          <span class="nav-label">心愿</span>
+          <span class="nav-badge" id="nav-badge-wishlist" hidden></span>
+        </button>
+        <button type="button" class="nav-item" data-tab="mistakes" id="nav-mistakes">
+          <span class="nav-icon" aria-hidden="true">🩹</span>
+          <span class="nav-label">错题本</span>
+          <span class="nav-badge" id="nav-badge-mistakes" hidden></span>
+        </button>
+        <button type="button" class="nav-item" data-tab="parent" id="nav-parent">
+          <span class="nav-icon" aria-hidden="true">🛡️</span>
+          <span class="nav-label">家长</span>
+          <span class="nav-badge is-alert" id="nav-badge-parent" hidden></span>
+        </button>
+      </nav>
+
+      <!-- 轻提示 Toast -->
+      <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+      <!-- 烟花/金币彩屑层 -->
+      <div id="fx-layer" class="fx-layer" aria-hidden="true"></div>
+
+      <!-- 通用弹窗容器 -->
+      <div id="modal-root" class="modal-root" hidden></div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

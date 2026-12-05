@@ -1,0 +1,75 @@
+/* ==========================================================================
+   小小金库学习乐园 — Design Tokens
+   温暖阳光绘本风格，高对比度、大触控、护眼低刺激背景
+   ========================================================================== */
+
+:root {
+  /* 背景与表面 */
+  --bg-backdrop: #efe4d4;
+  --bg-canvas: #fff9f0;
+  --bg-surface: #ffffff;
+  --bg-soft: #fff3e0;
+  --bg-subtle: #f8f1e6;
+
+  /* 文字色 */
+  --ink-primary: #2c221b;
+  --ink-secondary: #6e5c4f;
+  --ink-muted: #9e8a7a;
+  --ink-inverse: #ffffff;
+
+  /* 主题色：金库琥珀金 */
+  --gold-400: #fbbf24;
+  --gold-500: #f59e0b;
+  --gold-600: #d97706;
+  --gold-soft: #fef3c7;
+  --gold-border: #fde68a;
+
+  /* 学科色：数学天蓝 */
+  --math-400: #38bdf8;
+  --math-500: #0ea5e9;
+  --math-600: #0284c7;
+  --math-soft: #e0f2fe;
+  --math-border: #bae6fd;
+
+  /* 学科色：语文珊瑚橙红 */
+  --cn-400: #fb7185;
+  --cn-500: #f45d48;
+  --cn-600: #d63c27;
+  --cn-soft: #ffe7e2;
+  --cn-border: #fecaca;
+
+  /* 状态色 */
+  --ok-500: #22c55e;
+  --ok-600: #16a34a;
+  --ok-soft: #dcfce7;
+  --ok-border: #86efac;
+
+  --err-500: #ef4444;
+  --err-600: #dc2626;
+  --err-soft: #fee2e2;
+  --err-border: #fca5a5;
+
+  --warn-500: #f97316;
+  --warn-600: #ea580c;
+  --warn-soft: #ffedd5;
+
+  /* 边框与立体阴影 */
+  --border-sand: #eadcc9;
+  --shadow-card: 0 4px 0 #e9dac5, 0 8px 20px rgba(84, 57, 32, 0.06);
+  --shadow-btn: 0 4px 0 rgba(0, 0, 0, 0.16);
+  --shadow-soft: 0 6px 18px rgba(72, 49, 25, 0.08);
+
+  /* 圆角 */
+  --r-sm: 12px;
+  --r-md: 18px;
+  --r-lg: 24px;
+  --r-pill: 999px;
+
+  /* 字体 */
+  --font-display: 'Fredoka', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --font-body: 'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+
+  /* 布局尺寸 */
+  --nav-height: 68px;
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
