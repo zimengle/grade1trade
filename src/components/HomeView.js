@@ -101,7 +101,7 @@ export function renderHomeView(container, { onStartQuiz, onGoTab }) {
       <button type="button" class="launch-mixed" id="btn-start-mixed">
         <div>
           <span class="launch-mixed-title">🌈 语数全科混合大冒险</span>
-          <span class="launch-mixed-sub">8 种趣味交互随机挑战 · 边玩边赚金币</span>
+          <span class="launch-mixed-sub">拼音手打 · 汉字手写 · 数学演算 · 告别蒙选项</span>
         </div>
         <span class="launch-play-pill">出发 →</span>
       </button>

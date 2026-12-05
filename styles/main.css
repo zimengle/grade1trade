@@ -1851,3 +1851,267 @@ textarea:focus-visible {
     height: 66px;
   }
 }
+
+
+/* ==========================================================================
+   手写输入法 / 拼音打字 / 田字格草稿板样式
+   ========================================================================== */
+.quiz-screen.is-ime-scroll {
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.q-sketch-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--gold-600);
+  background: var(--gold-soft);
+  padding: 4px 10px;
+  border-radius: var(--r-pill);
+  border: 1.5px solid var(--gold-border);
+}
+
+.q-sketch-chip.is-active {
+  background: var(--gold-500);
+  color: #fff;
+  border-color: var(--gold-600);
+}
+
+/* 拼音大字田字格展示 + 实时标调预览 */
+.pinyin-hero {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin: 2px 0;
+}
+
+.tianzige-char {
+  width: 82px;
+  height: 82px;
+  border-radius: 16px;
+  border: 2.5px solid #e57373;
+  background-color: #fffdf9;
+  background-image:
+    linear-gradient(to right, transparent calc(50% - 0.5px), rgba(229, 115, 115, 0.35) calc(50% - 0.5px), rgba(229, 115, 115, 0.35) calc(50% + 0.5px), transparent calc(50% + 0.5px)),
+    linear-gradient(to bottom, transparent calc(50% - 0.5px), rgba(229, 115, 115, 0.35) calc(50% - 0.5px), rgba(229, 115, 115, 0.35) calc(50% + 0.5px), transparent calc(50% + 0.5px));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 48px;
+  font-weight: 900;
+  color: var(--ink-primary);
+  flex-shrink: 0;
+  box-shadow: 0 4px 0 #f2c9c9;
+}
+
+.pinyin-preview-box {
+  flex: 1;
+  min-width: 0;
+  background: #f5fbff;
+  border: 2px solid var(--math-border);
+  border-radius: 16px;
+  padding: 10px 12px;
+  text-align: center;
+}
+
+.pinyin-preview-label {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--ink-muted);
+}
+
+.pinyin-preview-val {
+  font-family: var(--font-display);
+  font-size: 30px;
+  font-weight: 700;
+  color: var(--math-600);
+  margin-top: 2px;
+  min-height: 38px;
+  letter-spacing: 1px;
+}
+
+.pinyin-preview-val.is-empty {
+  font-size: 16px;
+  color: #9ec5df;
+  line-height: 38px;
+}
+
+/* 输入法面板 */
+.ime-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.ime-tip {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink-secondary);
+  text-align: center;
+}
+
+.ime-row,
+.ime-write-row {
+  display: flex;
+  justify-content: center;
+}
+
+.ime-input {
+  width: 100%;
+  height: 54px;
+  padding: 0 16px;
+  border-radius: 18px;
+  border: 2.5px solid var(--math-400);
+  background: #ffffff;
+  font-size: 22px;
+  font-weight: 800;
+  color: var(--ink-primary);
+  text-align: center;
+  box-shadow: 0 4px 0 #dbeafe;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.ime-input::placeholder {
+  font-size: 15px;
+  font-weight: 600;
+  color: #b0a396;
+}
+
+.ime-input.is-pinyin {
+  font-family: var(--font-display);
+  font-size: 26px;
+  letter-spacing: 1.5px;
+}
+
+.ime-input.is-math-write {
+  font-family: var(--font-display);
+  font-size: 30px;
+  letter-spacing: 2px;
+  color: var(--math-600);
+}
+
+.ime-input.is-tianzige-input {
+  width: 108px;
+  height: 92px;
+  padding: 0;
+  font-size: 48px;
+  border-color: #e57373;
+  box-shadow: 0 4px 0 #f2c9c9;
+  background-color: #fffdf9;
+  background-image:
+    linear-gradient(to right, transparent calc(50% - 0.5px), rgba(229, 115, 115, 0.3) calc(50% - 0.5px), rgba(229, 115, 115, 0.3) calc(50% + 0.5px), transparent calc(50% + 0.5px)),
+    linear-gradient(to bottom, transparent calc(50% - 0.5px), rgba(229, 115, 115, 0.3) calc(50% - 0.5px), rgba(229, 115, 115, 0.3) calc(50% + 0.5px), transparent calc(50% + 0.5px));
+}
+
+.ime-input.is-tianzige-input::placeholder {
+  font-size: 13px;
+}
+
+/* 声调四键栏 */
+.tone-bar {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
+.tone-btn {
+  height: 54px;
+  border-radius: 16px;
+  background: var(--bg-surface);
+  border: 2px solid var(--border-sand);
+  box-shadow: 0 4px 0 #e2d1ba;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  transition: transform 0.08s ease, background 0.14s ease, border-color 0.14s ease;
+}
+
+.tone-btn:active {
+  transform: translateY(2px);
+}
+
+.tone-btn.is-active {
+  background: var(--gold-soft);
+  border-color: var(--gold-500);
+  box-shadow: 0 4px 0 #eab308;
+}
+
+.tone-mark {
+  font-size: 24px;
+  font-weight: 900;
+  line-height: 1;
+  color: var(--ink-primary);
+}
+
+.tone-lbl {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--ink-secondary);
+}
+
+/* 屏幕手写草稿板 / 田字格练字板 */
+.sketch-wrap {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.sketch-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--ink-secondary);
+}
+
+.sketch-clear-btn {
+  padding: 3px 10px;
+  border-radius: var(--r-pill);
+  background: var(--bg-subtle);
+  border: 1.5px solid var(--border-sand);
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--ink-secondary);
+}
+
+.sketch-canvas-box {
+  width: 100%;
+  height: 132px;
+  border-radius: 16px;
+  border: 2px dashed #d6c3a9;
+  background: #fffdf8;
+  overflow: hidden;
+  touch-action: none;
+}
+
+.sketch-canvas-box.is-tianzige {
+  border-color: #e57373;
+  background-image:
+    linear-gradient(to right, transparent calc(50% - 0.5px), rgba(229, 115, 115, 0.3) calc(50% - 0.5px), rgba(229, 115, 115, 0.3) calc(50% + 0.5px), transparent calc(50% + 0.5px)),
+    linear-gradient(to bottom, transparent calc(50% - 0.5px), rgba(229, 115, 115, 0.3) calc(50% - 0.5px), rgba(229, 115, 115, 0.3) calc(50% + 0.5px), transparent calc(50% + 0.5px));
+}
+
+.sketch-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.blank-expression.is-poem-blank {
+  font-family: var(--font-body);
+  font-size: 18px;
+  line-height: 1.6;
+}

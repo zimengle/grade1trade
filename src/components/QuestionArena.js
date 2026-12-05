@@ -1,13 +1,15 @@
 /**
- * 小小金库学习乐园 — 单题一屏互动闯关区（覆盖全部 8 种交互模式）
- * 1. 定制大数字键盘 (numpad)
- * 2. 大卡片点选 (choice)
- * 3. 符号大小比较器 (compare: > = <)
- * 4. 图文看图数数与列式计算 (visual_count)
- * 5. 点选配对 / 拼字组合 (match)
- * 6. 填空补全 (fill_blank: numpad 或 chips)
- * 7. 顺序排列 (order: Tap-to-Order)
- * 8. 判断对错 (true_false)
+ * 小小金库学习乐园 — 单题一屏互动闯关区（全面升级为输入法/手写优先，告别选择题）
+ * 支持交互模式：
+ *  1. 拼音手打 + 声调标调 (pinyin_input) — 键盘直打拼音 + 1/2/3/4 声调按钮
+ *  2. 汉字/词语手写与输入法作答 (text_input) — 田字格大输入框（支持手机手写输入法/拼音输入法）+ 屏幕手写练字板
+ *  3. 填空补全 (fill_blank: text 或 numpad) — 直接手写/输入法填空或数字填空
+ *  4. 数学手写/数字作答 (numpad / visual_count) — 支持随手写演算草稿板 + 手机手写输入法/大数字键盘自由切换
+ *  5. 符号大小比较器 (compare: > = <)
+ *  6. 点选配对 / 拼字组合 (match)
+ *  7. 顺序排列 (order: Tap-to-Order)
+ *  8. 判断对错 (true_false)
+ *  (同时保留 choice 兼容旧错题本快照)
  */
 
 import { store } from '../state.js';
@@ -15,6 +17,7 @@ import { audio } from '../audio.js';
 import { esc, shuffle, burstFx, showToast } from '../ui.js';
 import { getMathQuestion } from '../data/mathBank.js';
 import { getChineseQuestion } from '../data/chineseBank.js';
+import { applyPinyinTone, checkPinyinAnswer, parsePinyin } from '../data/pinyinUtils.js';
 
 export class QuestionArena {
   /**
@@ -33,20 +36,33 @@ export class QuestionArena {
     this.answered = false;
     this.feedback = null;
 
-    // 各交互模式局部状态
+    // 数值题状态（支持大数字键盘 / 系统手写输入法切换 + 演算草稿板）
     this.numInput = '';
+    this.mathUseNativeInput = false;
+    this.showSketchPad = false;
+
+    // 拼音输入状态
+    this.pinyinText = '';
+    this.pinyinTone = 0;
+
+    // 汉字/词语输入状态
+    this.textAnswer = '';
+    this.isImeComposing = false;
+
+    // 兼容旧 choice / chips
     this.choiceOptions = [];
     this.selectedChoice = null;
 
+    // 配对状态
     this.matchLeft = [];
     this.matchRight = [];
     this.matchSelectedLeft = null;
     this.matchSelectedRight = null;
-    this.matchedPairs = new Map(); // leftText -> colorIndex
-    this.matchMistakeMade = false;
+    this.matchedPairs = new Map();
 
-    this.orderPool = [];   // [{ id, text, used }]
-    this.orderChosen = []; // [{ id, text }]
+    // 排序状态
+    this.orderPool = [];
+    this.orderChosen = [];
 
     this.keyHandler = this.handlePhysicalKey.bind(this);
     window.addEventListener('keydown', this.keyHandler);
@@ -65,12 +81,27 @@ export class QuestionArena {
     audio.stopSpeech();
   }
 
+  isTextQuestion(q) {
+    return (
+      q.type === 'pinyin_input' ||
+      q.type === 'text_input' ||
+      (q.type === 'fill_blank' && q.blankMode === 'text')
+    );
+  }
+
+  isNumericQuestion(q) {
+    return (
+      q.type === 'numpad' ||
+      q.type === 'visual_count' ||
+      (q.type === 'fill_blank' && q.blankMode === 'numpad')
+    );
+  }
+
   pickQuestion() {
     const s = store.state;
     if (this.mode === 'mistakes') {
       if (s.mistakes.length === 0) return null;
-      const q = JSON.parse(JSON.stringify(s.mistakes[0]));
-      return q;
+      return JSON.parse(JSON.stringify(s.mistakes[0]));
     }
 
     const maxNum = s.settings.mathMaxNumber || 20;
@@ -80,20 +111,18 @@ export class QuestionArena {
     } else if (this.mode === 'chinese') {
       q = getChineseQuestion(this.topic, this.recentIds);
     } else {
-      // 混合大冒险：数学与语文交替均衡出题
-      const goMath = Math.random() < 0.52;
+      const goMath = Math.random() < 0.5;
       q = goMath ? getMathQuestion('all', maxNum) : getChineseQuestion('all', this.recentIds);
     }
 
     this.recentIds.push(q.id);
-    if (this.recentIds.length > 12) this.recentIds.shift();
+    if (this.recentIds.length > 14) this.recentIds.shift();
     return q;
   }
 
   nextQuestion() {
     audio.stopSpeech();
 
-    // 非错题模式下，如果体力为 0，给出温柔引导去错题本恢复体力
     if (this.mode !== 'mistakes' && store.state.energy <= 0) {
       this.currentQ = null;
       this.renderNoEnergy();
@@ -111,22 +140,25 @@ export class QuestionArena {
     this.answered = false;
     this.feedback = null;
 
-    // 初始化交互状态
+    // 重置局部交互状态
     this.numInput = '';
+    this.showSketchPad = false;
+    this.pinyinText = '';
+    this.pinyinTone = 0;
+    this.textAnswer = '';
+    this.isImeComposing = false;
+
     this.selectedChoice = null;
     this.choiceOptions = q.options ? shuffle(q.options) : [];
 
-    // 配对模式：左右分别打乱
     this.matchSelectedLeft = null;
     this.matchSelectedRight = null;
     this.matchedPairs = new Map();
-    this.matchMistakeMade = false;
     if (q.type === 'match' && Array.isArray(q.pairs)) {
       this.matchLeft = shuffle(q.pairs.map((p) => p.left));
       this.matchRight = shuffle(q.pairs.map((p) => p.right));
     }
 
-    // 顺序排列模式：保证初始顺序被打乱
     this.orderChosen = [];
     if (q.type === 'order' && Array.isArray(q.orderItems)) {
       let shuffled = shuffle(q.orderItems.map((text, idx) => ({ id: idx, text, used: false })));
@@ -137,7 +169,6 @@ export class QuestionArena {
     }
 
     this.render();
-    // 自动中文语音播报题目
     audio.speak(q.speechText || q.prompt);
   }
 
@@ -145,16 +176,18 @@ export class QuestionArena {
     if (this.answered) return;
     this.answered = true;
 
+    // 答题后收起软键盘，方便小朋友看清解析
+    if (document.activeElement && typeof document.activeElement.blur === 'function') {
+      document.activeElement.blur();
+    }
+
     const res = store.recordAnswer({
       question: this.currentQ,
       isCorrect,
       isMistakeMode: this.mode === 'mistakes',
     });
 
-    this.feedback = {
-      isCorrect,
-      ...res,
-    };
+    this.feedback = { isCorrect, ...res };
 
     if (isCorrect) {
       if (res.comboTriggered) {
@@ -176,7 +209,48 @@ export class QuestionArena {
     this.render();
   }
 
-  // ==================== 各交互事件处理 ====================
+  // ==================== 拼音输入校验 ====================
+  handlePinyinSubmit() {
+    if (this.answered) return;
+    const raw = this.pinyinText.trim();
+    if (!raw) {
+      showToast('请先用键盘打出拼音哦！');
+      this.container.querySelector('#pinyin-input')?.focus();
+      return;
+    }
+    const res = checkPinyinAnswer(raw, this.pinyinTone, this.currentQ.answer);
+    if (res.baseMatchedOnly) {
+      audio.playTap();
+      showToast('字母拼对啦！别忘了点选上面的声调（1/2/3/4声）哦 🎵', 2200);
+      return;
+    }
+    this.submitResult(res.exact);
+  }
+
+  // ==================== 汉字/词语输入校验 ====================
+  normalizeTextAnswer(raw) {
+    return String(raw || '')
+      .trim()
+      .toLowerCase()
+      .replace(/[\s，。、！？,.;!?'"“”‘’（）()]/g, '');
+  }
+
+  handleTextSubmit() {
+    if (this.answered) return;
+    const cleaned = this.normalizeTextAnswer(this.textAnswer);
+    if (!cleaned) {
+      showToast('请先用手写或输入法写出答案哦！');
+      this.container.querySelector('#text-answer-input')?.focus();
+      return;
+    }
+    const accepted = Array.isArray(this.currentQ.acceptAnswers) && this.currentQ.acceptAnswers.length > 0
+      ? this.currentQ.acceptAnswers
+      : [this.currentQ.answer];
+    const isCorrect = accepted.some((ans) => this.normalizeTextAnswer(ans) === cleaned);
+    this.submitResult(isCorrect);
+  }
+
+  // ==================== 数值题处理 ====================
   handleNumpadKey(val) {
     if (this.answered) return;
     audio.playTap();
@@ -185,46 +259,61 @@ export class QuestionArena {
     } else if (val === 'back') {
       this.numInput = this.numInput.slice(0, -1);
     } else if (val === 'ok') {
-      if (this.numInput === '') {
-        showToast('请先输入数字再点确认哦！');
-        return;
-      }
-      const isCorrect = Number(this.numInput) === Number(this.currentQ.answer);
-      this.submitResult(isCorrect);
+      this.handleNumericSubmit();
       return;
     } else if (this.numInput.length < 3) {
       this.numInput = this.numInput === '0' ? val : this.numInput + val;
     }
-    this.render();
+    this.updateNumericDisplaysInPlace();
   }
 
+  handleNumericSubmit() {
+    if (this.answered) return;
+    const trimmed = String(this.numInput || '').trim();
+    if (trimmed === '' || Number.isNaN(Number(trimmed))) {
+      showToast('请先写出数字答案哦！');
+      return;
+    }
+    this.submitResult(Number(trimmed) === Number(this.currentQ.answer));
+  }
+
+  updateNumericDisplaysInPlace() {
+    const disp = this.container.querySelector('#numpad-display');
+    if (disp) {
+      disp.textContent = this.numInput === '' ? '?' : this.numInput;
+      disp.classList.toggle('is-empty', this.numInput === '');
+    }
+    const blankSlot = this.container.querySelector('#blank-live-slot');
+    if (blankSlot) {
+      blankSlot.textContent = this.numInput === '' ? '？' : this.numInput;
+      blankSlot.classList.toggle('is-filled', this.numInput !== '');
+    }
+  }
+
+  // ==================== 其他交互处理 ====================
   handleChoiceTap(opt) {
     if (this.answered) return;
     audio.playTap();
     this.selectedChoice = opt;
-    const isCorrect = String(opt) === String(this.currentQ.answer);
-    this.submitResult(isCorrect);
+    this.submitResult(String(opt) === String(this.currentQ.answer));
   }
 
   handleCompareTap(sym) {
     if (this.answered) return;
     audio.playTap();
     this.selectedChoice = sym;
-    const isCorrect = sym === this.currentQ.answer;
-    this.submitResult(isCorrect);
+    this.submitResult(sym === this.currentQ.answer);
   }
 
   handleTrueFalseTap(val) {
     if (this.answered) return;
     audio.playTap();
     this.selectedChoice = val;
-    const isCorrect = val === Boolean(this.currentQ.answer);
-    this.submitResult(isCorrect);
+    this.submitResult(val === Boolean(this.currentQ.answer));
   }
 
   handleMatchTap(side, value) {
     if (this.answered) return;
-    // 已配对的忽略
     if (side === 'left' && this.matchedPairs.has(value)) return;
     if (side === 'right') {
       const pair = this.currentQ.pairs.find((p) => p.right === value);
@@ -252,15 +341,12 @@ export class QuestionArena {
           return;
         }
       } else {
-        // 配错轻微提示并清空选中
-        this.matchMistakeMade = true;
         audio.playWrong();
         const wrongL = leftVal;
         const wrongR = rightVal;
         this.matchSelectedLeft = null;
         this.matchSelectedRight = null;
         this.render();
-        // 触发温和晃动视觉反馈
         this.container.querySelectorAll('.match-tile').forEach((el) => {
           if (
             (el.dataset.side === 'left' && el.dataset.val === wrongL) ||
@@ -322,16 +408,16 @@ export class QuestionArena {
 
   handlePhysicalKey(e) {
     if (!this.currentQ) return;
+    // 如果焦点在真实输入框内，不拦截数字/退格，交由输入框自身处理
+    const tag = document.activeElement?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+
     if (this.answered && (e.key === 'Enter' || e.key === ' ')) {
       e.preventDefault();
       this.nextQuestion();
       return;
     }
-    const usesNumpad =
-      this.currentQ.type === 'numpad' ||
-      this.currentQ.type === 'visual_count' ||
-      (this.currentQ.type === 'fill_blank' && this.currentQ.blankMode === 'numpad');
-    if (usesNumpad && !this.answered) {
+    if (this.isNumericQuestion(this.currentQ) && !this.mathUseNativeInput && !this.answered) {
       if (/^[0-9]$/.test(e.key)) this.handleNumpadKey(e.key);
       else if (e.key === 'Backspace') this.handleNumpadKey('back');
       else if (e.key === 'Enter') this.handleNumpadKey('ok');
@@ -339,7 +425,65 @@ export class QuestionArena {
     }
   }
 
-  // ==================== 渲染各模块 ====================
+  // ==================== 屏幕手写草稿/田字格画板初始化 ====================
+  initSketchCanvas() {
+    const canvas = this.container.querySelector('#sketch-canvas');
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    const w = Math.max(240, Math.round(rect.width || 300));
+    const h = Math.max(120, Math.round(rect.height || 132));
+    canvas.width = w * dpr;
+    canvas.height = h * dpr;
+
+    const ctx = canvas.getContext('2d');
+    ctx.scale(dpr, dpr);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 4.2;
+    ctx.strokeStyle = '#2c221b';
+
+    let drawing = false;
+    const getPos = (ev) => {
+      const box = canvas.getBoundingClientRect();
+      return {
+        x: ev.clientX - box.left,
+        y: ev.clientY - box.top,
+      };
+    };
+
+    canvas.addEventListener('pointerdown', (ev) => {
+      ev.preventDefault();
+      canvas.setPointerCapture(ev.pointerId);
+      drawing = true;
+      const p = getPos(ev);
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      ctx.lineTo(p.x + 0.1, p.y + 0.1);
+      ctx.stroke();
+    });
+
+    canvas.addEventListener('pointermove', (ev) => {
+      if (!drawing) return;
+      ev.preventDefault();
+      const p = getPos(ev);
+      ctx.lineTo(p.x, p.y);
+      ctx.stroke();
+    });
+
+    const endDraw = () => {
+      drawing = false;
+    };
+    canvas.addEventListener('pointerup', endDraw);
+    canvas.addEventListener('pointercancel', endDraw);
+
+    this.container.querySelector('#btn-sketch-clear')?.addEventListener('click', () => {
+      audio.playTap();
+      ctx.clearRect(0, 0, w, h);
+    });
+  }
+
+  // ==================== 渲染模块 ====================
   renderNoEnergy() {
     const mistakesCount = store.state.mistakes.length;
     this.container.innerHTML = `
@@ -374,16 +518,12 @@ export class QuestionArena {
     `;
     this.container.querySelector('#btn-quiz-exit').onclick = () => this.onExit();
     this.container.querySelector('#btn-back-home').onclick = () => this.onExit();
-    const goCure = this.container.querySelector('#btn-go-cure');
-    if (goCure) goCure.onclick = () => this.onGoMistakes();
-    const refill = this.container.querySelector('#btn-free-refill');
-    if (refill) {
-      refill.onclick = () => {
-        store.refillEnergyFree();
-        audio.playCoin();
-        this.nextQuestion();
-      };
-    }
+    this.container.querySelector('#btn-go-cure')?.addEventListener('click', () => this.onGoMistakes());
+    this.container.querySelector('#btn-free-refill')?.addEventListener('click', () => {
+      store.refillEnergyFree();
+      audio.playCoin();
+      this.nextQuestion();
+    });
   }
 
   renderMistakesAllClear() {
@@ -408,27 +548,68 @@ export class QuestionArena {
     this.container.querySelector('#btn-back-home').onclick = () => this.onExit();
   }
 
+  renderSketchPad(isTianzige) {
+    if (!this.showSketchPad) return '';
+    return `
+      <div class="sketch-wrap">
+        <div class="sketch-head">
+          <span>${isTianzige ? '✍️ 田字格手写练字板（手指直接写）' : '✍️ 随手演算草稿板（画圈/列式）'}</span>
+          <button type="button" class="sketch-clear-btn" id="btn-sketch-clear">擦掉重写</button>
+        </div>
+        <div class="sketch-canvas-box ${isTianzige ? 'is-tianzige' : ''}">
+          <canvas id="sketch-canvas" class="sketch-canvas"></canvas>
+        </div>
+      </div>
+    `;
+  }
+
   renderQuestionCardBody(q) {
     let body = '';
 
-    // 1. 题干标题
+    // 拼音手打题：突出大汉字田字格 + 实时声调预览
+    if (q.type === 'pinyin_input') {
+      const parsed = parsePinyin(this.pinyinText);
+      const effectiveTone = parsed.tone || this.pinyinTone;
+      const preview = applyPinyinTone(parsed.base, effectiveTone);
+      body += `
+        <div class="pinyin-hero">
+          <div class="tianzige-char" aria-label="汉字 ${esc(q.targetChar)}">${esc(q.targetChar)}</div>
+          <div class="pinyin-preview-box">
+            <div class="pinyin-preview-label">你的拼音</div>
+            <div class="pinyin-preview-val ${preview ? '' : 'is-empty'}" id="pinyin-preview">
+              ${preview ? esc(preview) : '待输入...'}
+            </div>
+          </div>
+        </div>
+        <h1 class="q-prompt" style="font-size:18px;">${esc(q.prompt)}</h1>
+        ${q.subPrompt ? `<p class="q-sub">${esc(q.subPrompt)}</p>` : ''}
+      `;
+      return body;
+    }
+
+    // 普通题干
     const promptClass = q.isBigMath ? 'q-prompt is-big-math' : q.isPoem ? 'q-prompt is-poem' : 'q-prompt';
     body += `<h1 class="${promptClass}">${esc(q.prompt)}</h1>`;
     if (q.subPrompt) {
       body += `<p class="q-sub">${esc(q.subPrompt)}</p>`;
     }
 
-    // 2. 按题型补充中间展示区域
     if (q.type === 'numpad') {
-      body += `
-        <div class="numpad-display ${this.numInput === '' ? 'is-empty' : ''}" id="numpad-display">
-          ${this.numInput === '' ? '?' : esc(this.numInput)}
-        </div>
-      `;
+      if (!this.mathUseNativeInput) {
+        body += `
+          <div class="numpad-display ${this.numInput === '' ? 'is-empty' : ''}" id="numpad-display">
+            ${this.numInput === '' ? '?' : esc(this.numInput)}
+          </div>
+        `;
+      }
+      body += this.renderSketchPad(q.subject === 'chinese');
     } else if (q.type === 'visual_count' && q.visual) {
       const groupsHtml = q.visual.groups
         .map((g, idx) => {
-          const items = Array.from({ length: g.count }, () => `<span class="visual-item ${g.away ? 'is-crossed' : ''}">${g.icon}</span>`).join('');
+          const items = Array.from(
+            { length: g.count },
+            () => `<span class="visual-item ${g.away ? 'is-crossed' : ''}">${g.icon}</span>`
+          ).join('');
           const opHtml = idx > 0 && q.visual.operator ? `<span class="visual-op">${esc(q.visual.operator)}</span>` : '';
           return `
             ${opHtml}
@@ -443,9 +624,12 @@ export class QuestionArena {
           <div class="visual-groups">${groupsHtml}</div>
           ${q.visual.caption ? `<div class="visual-caption">${esc(q.visual.caption)}</div>` : ''}
         </div>
-        <div class="numpad-display ${this.numInput === '' ? 'is-empty' : ''}" id="numpad-display">
-          ${this.numInput === '' ? '?' : esc(this.numInput)}
-        </div>
+        ${
+          !this.mathUseNativeInput
+            ? `<div class="numpad-display ${this.numInput === '' ? 'is-empty' : ''}" id="numpad-display">${this.numInput === '' ? '?' : esc(this.numInput)}</div>`
+            : ''
+        }
+        ${this.renderSketchPad(false)}
       `;
     } else if (q.type === 'compare') {
       const symShow = this.selectedChoice || '○';
@@ -457,16 +641,24 @@ export class QuestionArena {
         </div>
       `;
     } else if (q.type === 'fill_blank' && Array.isArray(q.blankParts)) {
-      const currentVal = q.blankMode === 'numpad' ? this.numInput : this.selectedChoice || '';
+      const currentVal =
+        q.blankMode === 'numpad'
+          ? this.numInput
+          : q.blankMode === 'text'
+            ? this.textAnswer
+            : this.selectedChoice || '';
       const exprHtml = q.blankParts
         .map((part) => {
           if (part === '__') {
-            return `<span class="blank-slot ${currentVal !== '' ? 'is-filled' : ''}">${currentVal !== '' ? esc(currentVal) : '？'}</span>`;
+            return `<span class="blank-slot ${currentVal !== '' ? 'is-filled' : ''}" id="blank-live-slot">${currentVal !== '' ? esc(currentVal) : '？'}</span>`;
           }
           return `<span>${esc(part)}</span>`;
         })
         .join('');
-      body += `<div class="blank-expression">${exprHtml}</div>`;
+      body += `<div class="blank-expression ${q.isPoem ? 'is-poem-blank' : ''}">${exprHtml}</div>`;
+      body += this.renderSketchPad(q.blankMode === 'text');
+    } else if (q.type === 'text_input') {
+      body += this.renderSketchPad(true);
     } else if (q.type === 'order') {
       const slotsHtml =
         this.orderChosen.length > 0
@@ -484,8 +676,101 @@ export class QuestionArena {
   }
 
   renderInteractionDock(q) {
-    // 1 & 4 & 6(numpad): 定制大数字键盘
-    if (q.type === 'numpad' || q.type === 'visual_count' || (q.type === 'fill_blank' && q.blankMode === 'numpad')) {
+    // 1. 拼音手打 + 声调标调
+    if (q.type === 'pinyin_input') {
+      const parsed = parsePinyin(this.pinyinText);
+      const activeTone = parsed.tone || this.pinyinTone;
+      const tones = [
+        { num: 1, mark: 'ˉ', label: '1声' },
+        { num: 2, mark: 'ˊ', label: '2声' },
+        { num: 3, mark: 'ˇ', label: '3声' },
+        { num: 4, mark: 'ˋ', label: '4声' },
+      ];
+      return `
+        <div class="ime-panel">
+          <div class="ime-row">
+            <input
+              type="text"
+              id="pinyin-input"
+              class="ime-input is-pinyin"
+              value="${esc(this.pinyinText)}"
+              placeholder="点击这里用键盘打拼音（如 hua）"
+              autocomplete="off"
+              autocorrect="off"
+              autocapitalize="none"
+              spellcheck="false"
+              enterkeyhint="done"
+              ${this.answered ? 'disabled' : ''}
+            />
+          </div>
+          <div class="tone-bar" role="group" aria-label="选择声调">
+            ${tones
+              .map(
+                (t) => `
+              <button type="button" class="tone-btn ${activeTone === t.num ? 'is-active' : ''}" data-tone="${t.num}" ${this.answered ? 'disabled' : ''}>
+                <span class="tone-mark">${t.mark}</span>
+                <span class="tone-lbl">${t.label}</span>
+              </button>`
+              )
+              .join('')}
+          </div>
+          <button type="button" class="btn btn-ok btn-block" id="btn-pinyin-ok" ${this.answered ? 'disabled' : ''}>确认拼音答案 ✓</button>
+        </div>
+      `;
+    }
+
+    // 2. 汉字/词语手写输入法作答 (text_input 或 fill_blank[text])
+    if (q.type === 'text_input' || (q.type === 'fill_blank' && q.blankMode === 'text')) {
+      const isLatin = q.inputKind === 'latin';
+      return `
+        <div class="ime-panel">
+          <div class="ime-tip">
+            ${isLatin ? '⌨️ 请直接用键盘打出字母' : '✍️ 点下面格子，直接用手机【手写输入法】或【拼音输入法】写出答案'}
+          </div>
+          <div class="ime-write-row ${q.singleChar ? 'is-single-char' : ''}">
+            <input
+              type="text"
+              id="text-answer-input"
+              class="ime-input ${q.singleChar ? 'is-tianzige-input' : ''}"
+              value="${esc(this.textAnswer)}"
+              placeholder="${esc(q.placeholder || '点这里手写或输入答案')}"
+              autocomplete="off"
+              autocorrect="off"
+              autocapitalize="none"
+              spellcheck="false"
+              enterkeyhint="done"
+              ${this.answered ? 'disabled' : ''}
+            />
+          </div>
+          <button type="button" class="btn btn-ok btn-block" id="btn-text-ok" ${this.answered ? 'disabled' : ''}>确认答案 ✓</button>
+        </div>
+      `;
+    }
+
+    // 3. 数值题（支持大数字键盘 / 手机手写输入法自由切换）
+    if (this.isNumericQuestion(q)) {
+      if (this.mathUseNativeInput) {
+        return `
+          <div class="ime-panel">
+            <div class="ime-tip">✍️ 点下方输入格，可用手机【手写输入法】写数字或键盘输入</div>
+            <input
+              type="text"
+              inputmode="numeric"
+              id="math-native-input"
+              class="ime-input is-math-write"
+              value="${esc(this.numInput)}"
+              placeholder="手写或输入数字"
+              autocomplete="off"
+              enterkeyhint="done"
+              ${this.answered ? 'disabled' : ''}
+            />
+            <div style="display:grid;grid-template-columns:1fr 2fr;gap:8px;">
+              <button type="button" class="btn btn-ghost btn-sm" id="btn-toggle-math-mode">🔢 换数字键</button>
+              <button type="button" class="btn btn-ok" id="btn-math-native-ok" ${this.answered ? 'disabled' : ''}>确认答案 ✓</button>
+            </div>
+          </div>
+        `;
+      }
       return `
         <div class="numpad-grid" id="numpad-grid">
           ${['1', '2', '3', '4', '5', '6', '7', '8', '9']
@@ -495,30 +780,14 @@ export class QuestionArena {
           <button type="button" class="num-key" data-key="0">0</button>
           <button type="button" class="num-key is-action" data-key="back">⌫ 退格</button>
         </div>
-        <button type="button" class="num-key is-submit btn-block" data-key="ok" id="btn-numpad-ok">确认答案 ✓</button>
-      `;
-    }
-
-    // 2: 大卡片点选（2x2 或单列大卡）
-    if (q.type === 'choice') {
-      const isLongText = this.choiceOptions.some((o) => String(o).length >= 7);
-      return `
-        <div class="choice-grid ${isLongText ? 'is-single-col' : ''}">
-          ${this.choiceOptions
-            .map((opt, idx) => {
-              let cls = 'choice-card';
-              if (this.answered) {
-                if (String(opt) === String(q.answer)) cls += ' is-correct';
-                else if (String(opt) === String(this.selectedChoice)) cls += ' is-wrong';
-              }
-              return `<button type="button" class="${cls}" data-choice-idx="${idx}" ${this.answered ? 'disabled' : ''}>${esc(opt)}</button>`;
-            })
-            .join('')}
+        <div style="display:grid;grid-template-columns:1fr 2fr;gap:8px;">
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-toggle-math-mode">✍️ 手写输入法</button>
+          <button type="button" class="num-key is-submit" data-key="ok" id="btn-numpad-ok">确认答案 ✓</button>
         </div>
       `;
     }
 
-    // 3: 符号大小比较器 (> = <)
+    // 4. 大小比较器 (> = <)
     if (q.type === 'compare') {
       const items = [
         { sym: '>', txt: '大于' },
@@ -540,7 +809,7 @@ export class QuestionArena {
       `;
     }
 
-    // 5: 点选配对 / 拼字组合
+    // 5. 点选配对
     if (q.type === 'match') {
       const rightMatchedColor = (rightVal) => {
         const pair = q.pairs.find((p) => p.right === rightVal);
@@ -572,25 +841,7 @@ export class QuestionArena {
       `;
     }
 
-    // 6(chips): 填空补全候选项芯片
-    if (q.type === 'fill_blank' && q.blankMode === 'chips') {
-      return `
-        <div class="choice-grid ${this.choiceOptions.some((o) => o.length >= 5) ? 'is-single-col' : ''}">
-          ${this.choiceOptions
-            .map((opt, idx) => {
-              let cls = 'choice-card';
-              if (this.answered) {
-                if (String(opt) === String(q.answer)) cls += ' is-correct';
-                else if (String(opt) === String(this.selectedChoice)) cls += ' is-wrong';
-              }
-              return `<button type="button" class="${cls}" data-choice-idx="${idx}" ${this.answered ? 'disabled' : ''}>${esc(opt)}</button>`;
-            })
-            .join('')}
-        </div>
-      `;
-    }
-
-    // 7: 顺序排列
+    // 6. 顺序排列
     if (q.type === 'order') {
       const allPlaced = this.orderChosen.length === q.orderItems.length;
       return `
@@ -609,12 +860,31 @@ export class QuestionArena {
       `;
     }
 
-    // 8: 判断对错
+    // 7. 判断对错
     if (q.type === 'true_false') {
       return `
         <div class="tf-grid">
           <button type="button" class="tf-btn is-true" data-tf="true" ${this.answered ? 'disabled' : ''}>✅ 对</button>
           <button type="button" class="tf-btn is-false" data-tf="false" ${this.answered ? 'disabled' : ''}>❌ 错</button>
+        </div>
+      `;
+    }
+
+    // 8. 兼容历史错题快照中的 choice / chips
+    if (q.type === 'choice' || (q.type === 'fill_blank' && q.blankMode === 'chips')) {
+      const isLongText = this.choiceOptions.some((o) => String(o).length >= 5);
+      return `
+        <div class="choice-grid ${isLongText ? 'is-single-col' : ''}">
+          ${this.choiceOptions
+            .map((opt, idx) => {
+              let cls = 'choice-card';
+              if (this.answered) {
+                if (String(opt) === String(q.answer)) cls += ' is-correct';
+                else if (String(opt) === String(this.selectedChoice)) cls += ' is-wrong';
+              }
+              return `<button type="button" class="${cls}" data-choice-idx="${idx}" ${this.answered ? 'disabled' : ''}>${esc(opt)}</button>`;
+            })
+            .join('')}
         </div>
       `;
     }
@@ -650,13 +920,21 @@ export class QuestionArena {
           : '✅ 答对啦！真棒！'
       : '💡 差一点点，看看解析';
 
+    const answerHint =
+      !isOk && this.currentQ.answer !== undefined && typeof this.currentQ.answer !== 'boolean'
+        ? `<div style="font-size:13px;font-weight:900;color:#b45309;margin-bottom:4px;">正确答案：${esc(this.currentQ.answer)}</div>`
+        : '';
+
     return `
       <div class="feedback-sheet ${isOk ? 'is-correct' : 'is-wrong'}" role="status">
         <div class="feedback-head">
           <div class="feedback-title">${titleText}</div>
           <span class="feedback-reward">${badge}</span>
         </div>
-        <p class="feedback-explain">${esc(this.currentQ.explanation)}</p>
+        <div class="feedback-explain">
+          ${answerHint}
+          <div>${esc(this.currentQ.explanation)}</div>
+        </div>
         <button type="button" class="btn ${isOk ? 'btn-ok' : 'btn-gold'} btn-block" id="btn-next-q">
           ${this.mode === 'mistakes' && store.state.mistakes.length === 0 ? '🏆 完成错题消灭' : '下一题 →'}
         </button>
@@ -670,9 +948,11 @@ export class QuestionArena {
     const s = store.state;
     const tagClass = this.mode === 'mistakes' ? 'is-mistake' : q.subject === 'math' ? 'is-math' : 'is-cn';
     const tagText = this.mode === 'mistakes' ? `🩹 错题消灭 · ${q.categoryLabel}` : q.categoryLabel;
+    const canShowSketch = this.isNumericQuestion(q) || q.type === 'text_input' || (q.type === 'fill_blank' && q.blankMode === 'text');
+    const needsKeyboardScroll = this.isTextQuestion(q) || (this.isNumericQuestion(q) && this.mathUseNativeInput);
 
     this.container.innerHTML = `
-      <div class="quiz-screen">
+      <div class="quiz-screen ${needsKeyboardScroll ? 'is-ime-scroll' : ''}">
         <header class="quiz-topbar">
           <button type="button" class="quiz-back-btn" id="btn-quiz-exit" aria-label="返回主页">←</button>
           <div class="quiz-status-pills">
@@ -687,7 +967,14 @@ export class QuestionArena {
           <article class="question-card">
             <div class="q-meta-row">
               <span class="q-tag ${tagClass}">${esc(tagText)}</span>
-              <button type="button" class="q-read-chip" id="btn-card-speak">🔈 点我读题</button>
+              <div style="display:flex;gap:6px;align-items:center;">
+                ${
+                  canShowSketch
+                    ? `<button type="button" class="q-sketch-chip ${this.showSketchPad ? 'is-active' : ''}" id="btn-toggle-sketch">✍️ ${this.showSketchPad ? '收起草稿' : '手写草稿'}</button>`
+                    : ''
+                }
+                <button type="button" class="q-read-chip" id="btn-card-speak">🔈 读题</button>
+              </div>
             </div>
             ${this.renderQuestionCardBody(q)}
           </article>
@@ -702,10 +989,14 @@ export class QuestionArena {
     `;
 
     this.bindEvents();
+    if (this.showSketchPad) {
+      this.initSketchCanvas();
+    }
   }
 
   bindEvents() {
     const q = this.currentQ;
+
     this.container.querySelector('#btn-quiz-exit')?.addEventListener('click', () => {
       audio.playTap();
       this.onExit();
@@ -718,12 +1009,126 @@ export class QuestionArena {
     this.container.querySelector('#btn-quiz-speak')?.addEventListener('click', speakNow);
     this.container.querySelector('#btn-card-speak')?.addEventListener('click', speakNow);
 
-    // 数字键盘
+    // 切换手写草稿板 / 田字格练字板
+    this.container.querySelector('#btn-toggle-sketch')?.addEventListener('click', () => {
+      audio.playTap();
+      this.showSketchPad = !this.showSketchPad;
+      this.render();
+    });
+
+    // 1. 拼音输入绑定（不重绘整个 DOM，保护手机输入法焦点）
+    const pyInput = this.container.querySelector('#pinyin-input');
+    if (pyInput) {
+      const syncPreview = () => {
+        const parsed = parsePinyin(this.pinyinText);
+        const effTone = parsed.tone || this.pinyinTone;
+        const preview = applyPinyinTone(parsed.base, effTone);
+        const el = this.container.querySelector('#pinyin-preview');
+        if (el) {
+          el.textContent = preview || '待输入...';
+          el.classList.toggle('is-empty', !preview);
+        }
+        this.container.querySelectorAll('.tone-btn').forEach((btn) => {
+          btn.classList.toggle('is-active', Number(btn.dataset.tone) === effTone);
+        });
+      };
+
+      pyInput.addEventListener('input', (e) => {
+        this.pinyinText = e.target.value;
+        syncPreview();
+      });
+      pyInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !this.isImeComposing) {
+          e.preventDefault();
+          this.handlePinyinSubmit();
+        }
+      });
+      this.container.querySelectorAll('[data-tone]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          audio.playTap();
+          const t = Number(btn.dataset.tone);
+          // 如果输入框末尾已有数字声调，先去掉它再应用点选声调
+          this.pinyinText = this.pinyinText.replace(/[1-4]$/, '');
+          pyInput.value = this.pinyinText;
+          this.pinyinTone = this.pinyinTone === t ? 0 : t;
+          syncPreview();
+        });
+      });
+      this.container.querySelector('#btn-pinyin-ok')?.addEventListener('click', () => {
+        this.handlePinyinSubmit();
+      });
+    }
+
+    // 2. 汉字/词语手写输入法绑定（妥善处理中文 IME composition）
+    const txtInput = this.container.querySelector('#text-answer-input');
+    if (txtInput) {
+      txtInput.addEventListener('compositionstart', () => {
+        this.isImeComposing = true;
+      });
+      txtInput.addEventListener('compositionend', (e) => {
+        this.isImeComposing = false;
+        this.textAnswer = e.target.value;
+        const slot = this.container.querySelector('#blank-live-slot');
+        if (slot) {
+          slot.textContent = this.textAnswer || '？';
+          slot.classList.toggle('is-filled', this.textAnswer !== '');
+        }
+      });
+      txtInput.addEventListener('input', (e) => {
+        this.textAnswer = e.target.value;
+        const slot = this.container.querySelector('#blank-live-slot');
+        if (slot) {
+          slot.textContent = this.textAnswer || '？';
+          slot.classList.toggle('is-filled', this.textAnswer !== '');
+        }
+      });
+      txtInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !this.isImeComposing) {
+          e.preventDefault();
+          this.handleTextSubmit();
+        }
+      });
+      this.container.querySelector('#btn-text-ok')?.addEventListener('click', () => {
+        this.handleTextSubmit();
+      });
+    }
+
+    // 3. 数学数字输入模式切换（大数字键 <-> 系统手写输入法）
+    this.container.querySelector('#btn-toggle-math-mode')?.addEventListener('click', () => {
+      audio.playTap();
+      this.mathUseNativeInput = !this.mathUseNativeInput;
+      this.render();
+      if (this.mathUseNativeInput) {
+        this.container.querySelector('#math-native-input')?.focus();
+      }
+    });
+
+    const mathInput = this.container.querySelector('#math-native-input');
+    if (mathInput) {
+      mathInput.addEventListener('input', (e) => {
+        // 允许手写数字输入，仅保留数字字符
+        const digits = e.target.value.replace(/[^\d]/g, '').slice(0, 3);
+        this.numInput = digits;
+        if (e.target.value !== digits) e.target.value = digits;
+        this.updateNumericDisplaysInPlace();
+      });
+      mathInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          this.handleNumericSubmit();
+        }
+      });
+      this.container.querySelector('#btn-math-native-ok')?.addEventListener('click', () => {
+        this.handleNumericSubmit();
+      });
+    }
+
+    // 数字键盘按键
     this.container.querySelectorAll('[data-key]').forEach((btn) => {
       btn.addEventListener('click', () => this.handleNumpadKey(btn.dataset.key));
     });
 
-    // 大卡片点选 & 填空选项芯片
+    // 兼容旧 choice
     this.container.querySelectorAll('[data-choice-idx]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const opt = this.choiceOptions[Number(btn.dataset.choiceIdx)];

@@ -418,23 +418,22 @@ function genNum100(maxNum) {
       explanation: `十位上是 ${tens}，个位上是 ${ones}，合起来就是 ${num}！`,
     };
   }
-  const wrongs = [
-    `${ones}个十和${tens}个一`,
-    `${tens}个十和${Math.max(1, (ones + 2) % 9)}个一`,
-    `${Math.max(1, tens - 1)}个十和${ones}个一`,
-  ];
-  const correctTxt = `${tens}个十和${ones}个一`;
-  const opts = Array.from(new Set([correctTxt, ...wrongs])).slice(0, 4);
+  const askTens = Math.random() < 0.5;
   return {
-    id: `m_n100_pv_c_${num}`,
+    id: `m_n100_pv_blk_${num}_${askTens ? 't' : 'o'}`,
     subject: 'math',
     category: 'num100',
-    categoryLabel: '数的组成',
-    type: 'choice',
-    prompt: `${num} 里面有几个十和几个一？`,
-    speechText: `${num}里面有几个十和几个一？`,
-    options: opts,
-    answer: correctTxt,
+    categoryLabel: '数的组成填空',
+    type: 'fill_blank',
+    blankMode: 'numpad',
+    prompt: '填一填数的组成：',
+    blankParts: askTens
+      ? [`${num} 里面有 `, '__', ` 个十和 ${ones} 个一`]
+      : [`${num} 里面有 ${tens} 个十和 `, '__', ' 个一'],
+    speechText: askTens
+      ? `${num}里面有几个十和${ones}个一？`
+      : `${num}里面有${tens}个十和几个一？`,
+    answer: askTens ? tens : ones,
     explanation: `${num} 的十位是 ${tens}、个位是 ${ones}，所以里面有 ${tens} 个十和 ${ones} 个一。`,
   };
 }
