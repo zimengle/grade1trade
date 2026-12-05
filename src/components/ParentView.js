@@ -107,7 +107,10 @@ function renderDashboard(container) {
             已发零花钱：<strong>¥${s.totalPaidYuan}</strong> · 冻结待审：<strong>${s.frozenCoins} 币</strong>
           </div>
         </div>
-        <button type="button" class="btn btn-ghost btn-sm" id="btn-parent-lock">🔒 锁定</button>
+        <div style="display:flex;gap:6px;flex-shrink:0;">
+          <button type="button" class="btn btn-danger btn-sm" id="btn-parent-reset">🔄 重置</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-parent-lock">🔒 锁定</button>
+        </div>
       </div>
 
       <div class="parent-tabs" role="tablist">
@@ -125,6 +128,11 @@ function renderDashboard(container) {
       ${bodyHtml}
     </div>
   `;
+
+  container.querySelector('#btn-parent-reset').onclick = () => {
+    audio.playTap();
+    openResetModal(container);
+  };
 
   container.querySelector('#btn-parent-lock').onclick = () => {
     audio.playTap();
@@ -308,12 +316,15 @@ function renderDataTab(s) {
       <button type="button" class="btn btn-ok btn-sm" id="btn-import-text">📥 粘贴文本恢复存档</button>
     </div>
 
-    <div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+    <div class="card" style="display:flex;flex-direction:column;gap:10px;">
       <div>
-        <div style="font-size:13px;font-weight:900;color:var(--err-600);">⚠️ 重置全部数据</div>
-        <div style="font-size:11px;color:var(--ink-muted);">清空金币、错题本与设置</div>
+        <div style="font-size:14px;font-weight:900;color:var(--err-600);">🔄 数据重置</div>
+        <div style="font-size:12px;color:var(--ink-secondary);margin-top:2px;">测试完毕后，可一键清空答题与金币记录，或完全恢复初始状态。</div>
       </div>
-      <button type="button" class="btn btn-danger btn-sm" id="btn-reset-all">清空重置</button>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <button type="button" class="btn btn-gold btn-sm" id="btn-reset-progress">🧹 清空答题记录</button>
+        <button type="button" class="btn btn-danger btn-sm" id="btn-reset-all">⚠️ 恢复出厂设置</button>
+      </div>
     </div>
   `;
 }
@@ -451,28 +462,57 @@ function bindDashboardActions(container) {
     }
   });
 
-  // 清空重置
-  container.querySelector('#btn-reset-all')?.addEventListener('click', () => {
-    openModal(
-      `
-      <h2 style="margin:0;font-size:18px;font-weight:900;color:var(--err-600);">⚠️ 确认重置全部数据？</h2>
-      <p style="margin:0;font-size:13px;color:var(--ink-secondary);line-height:1.5;">
-        重置后所有金币、心愿单、兑换记录和错题本都会恢复初始状态，密码恢复为 1234。建议先导出存档备份！
-      </p>
-      <div style="display:flex;gap:8px;">
-        <button type="button" class="btn btn-ghost" style="flex:1" id="m-cancel">取消</button>
-        <button type="button" class="btn btn-danger" style="flex:1" id="m-confirm">确定清空</button>
-      </div>
-      `,
-      (card, close) => {
-        card.querySelector('#m-cancel').onclick = close;
-        card.querySelector('#m-confirm').onclick = () => {
-          store.resetAll();
-          close();
-          showToast('已恢复初始存档');
-          renderDashboard(container);
-        };
-      }
-    );
+  // 清空答题记录 / 恢复出厂设置
+  container.querySelector('#btn-reset-progress')?.addEventListener('click', () => {
+    audio.playTap();
+    openResetModal(container, 'progress');
   });
+
+  container.querySelector('#btn-reset-all')?.addEventListener('click', () => {
+    audio.playTap();
+    openResetModal(container, 'all');
+  });
+}
+
+function openResetModal(container, focusMode = 'both') {
+  const showProgressFirst = focusMode !== 'all';
+  openModal(
+    `
+    <h2 style="margin:0;font-size:18px;font-weight:900;">🔄 选择重置方式</h2>
+    <p style="margin:0;font-size:13px;color:var(--ink-secondary);line-height:1.5;">
+      如果你刚刚是在试玩测试，推荐使用<strong>「清空答题与金币记录」</strong>，会归零金币、今日进度、错题本和统计，同时保留你的心愿单和规则设置。
+    </p>
+    <div style="display:flex;flex-direction:column;gap:8px;margin-top:4px;">
+      ${
+        showProgressFirst
+          ? `<button type="button" class="btn btn-gold btn-block" id="m-reset-progress">🧹 清空答题与金币记录（保留心愿和设置）</button>`
+          : ''
+      }
+      <button type="button" class="btn btn-danger btn-block" id="m-reset-all">⚠️ 恢复出厂设置（全部清零，密码重置为 1234）</button>
+      ${
+        !showProgressFirst
+          ? `<button type="button" class="btn btn-gold btn-block" id="m-reset-progress">🧹 仅清空答题与金币记录（保留心愿和设置）</button>`
+          : ''
+      }
+      <button type="button" class="btn btn-ghost btn-block" id="m-cancel">取消</button>
+    </div>
+    `,
+    (card, close) => {
+      card.querySelector('#m-cancel').onclick = close;
+      card.querySelector('#m-reset-progress').onclick = () => {
+        store.resetProgressOnly();
+        audio.playCoin();
+        close();
+        showToast('🧹 已清空所有答题、金币、错题与提现记录！');
+        renderDashboard(container);
+      };
+      card.querySelector('#m-reset-all').onclick = () => {
+        store.resetAll();
+        audio.playTap();
+        close();
+        showToast('🔄 已完全恢复出厂初始状态！');
+        renderDashboard(container);
+      };
+    }
+  );
 }

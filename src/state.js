@@ -319,6 +319,19 @@ class AppStore {
     }
   }
 
+  /**
+   * 仅清空答题、金币、今日进度、错题本与兑换记录（保留心愿单和家长规则设置）
+   */
+  resetProgressOnly() {
+    const def = createDefaultState();
+    this.state = {
+      ...def,
+      settings: { ...this.state.settings },
+      wishes: JSON.parse(JSON.stringify(this.state.wishes)),
+    };
+    this.save();
+  }
+
   resetAll() {
     this.state = createDefaultState();
     this.save();
