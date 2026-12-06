@@ -13,12 +13,18 @@ let activeTopicTab = 'math';
 export function renderHomeView(container, { onStartQuiz, onGoTab }) {
   const s = store.state;
   const cfg = s.settings;
-  const dailyPct = Math.min(100, Math.round((s.dailyEarnedCoins / Math.max(1, cfg.dailyCoinCap)) * 100));
-  const capReached = s.dailyEarnedCoins >= cfg.dailyCoinCap;
+  const rate = Math.max(1, Number(cfg.coinsPerYuan) || 100);
+  const cap = Number(cfg.dailyCoinCap) || 0;
+  const hasDailyCap = cap > 0;
+  const dailyPct = hasDailyCap
+    ? Math.min(100, Math.round((s.dailyEarnedCoins / cap) * 100))
+    : Math.min(100, Math.round(((s.coins % rate) / rate) * 100));
+  const capReached = hasDailyCap && s.dailyEarnedCoins >= cap;
+  const penalty = Math.max(0, Number(cfg.wrongCoinPenalty) || 0);
 
   // 心愿速览：挑第一个未达成或最近可达成的心愿
   const topWish = s.wishes[0] || null;
-  const wishNeedCoins = topWish ? Math.round(topWish.targetYuan * cfg.coinsPerYuan) : 0;
+  const wishNeedCoins = topWish ? Math.round(topWish.targetYuan * rate) : 0;
   const wishPct = topWish ? Math.min(100, Math.round((s.coins / Math.max(1, wishNeedCoins)) * 100)) : 0;
 
   const heartsHtml = Array.from({ length: s.maxEnergy }, (_, i) =>
@@ -36,7 +42,7 @@ export function renderHomeView(container, { onStartQuiz, onGoTab }) {
             <div class="mascot-badge">${piggyMascotSVG()}</div>
             <div>
               <h1 class="brand-title">小小金库学习乐园</h1>
-              <p class="brand-sub">一年级语数闯关 · 快乐攒零花钱</p>
+              <p class="brand-sub">对一次 +${cfg.baseCoinReward} 币 · ${penalty > 0 ? `错一次 -${penalty} 币 · ` : ''}${rate} 币 = 1 元</p>
             </div>
           </div>
           <button type="button" class="audio-quick-btn" id="btn-toggle-voice" title="${cfg.autoRead ? '自动读题已开' : '自动读题已关'}" aria-label="切换自动语音读题">
@@ -57,15 +63,27 @@ export function renderHomeView(container, { onStartQuiz, onGoTab }) {
             <div class="vault-label">⚡ 闯关体力 ${s.energy}/${s.maxEnergy}</div>
             <div class="hearts-row" aria-label="体力 ${s.energy} 颗心">${heartsHtml}</div>
             <div style="font-size:11px;font-weight:700;color:var(--ink-muted);margin-top:4px;">
-              ${s.streak > 0 ? `🔥 当前 ${s.streak} 连对` : `连对${cfg.comboEvery}题奖+${cfg.comboBonus}币`}
+              ${
+                s.streak > 0
+                  ? `🔥 当前 ${s.streak} 连对`
+                  : cfg.comboBonus > 0
+                    ? `连对${cfg.comboEvery}题奖+${cfg.comboBonus}币`
+                    : `对 +${cfg.baseCoinReward} 币 / 错 -${penalty} 币`
+              }
             </div>
           </div>
         </div>
 
         <div class="daily-cap-box">
           <div class="daily-cap-head">
-            <span>${capReached ? '☀️ 今日已达标，护眼休息一下哦' : '☀️ 今日赚币进度'}</span>
-            <span>${s.dailyEarnedCoins} / ${cfg.dailyCoinCap} 币</span>
+            <span>${
+              hasDailyCap
+                ? capReached
+                  ? '☀️ 今日已达标，护眼休息一下哦'
+                  : '☀️ 今日赚币进度'
+                : '☀️ 今日净赚（每日无上限）'
+            }</span>
+            <span>${hasDailyCap ? `${s.dailyEarnedCoins} / ${cap} 币` : `${s.dailyEarnedCoins} 币`}</span>
           </div>
           <div class="progress-track">
             <div class="progress-fill ${capReached ? 'is-full' : ''}" style="width: ${dailyPct}%"></div>

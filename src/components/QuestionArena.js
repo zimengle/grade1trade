@@ -909,7 +909,11 @@ export class QuestionArena {
         badge = `👀 今日赚币已满`;
       }
     } else {
-      badge = this.mode === 'mistakes' ? '📝 留在错题本' : '🩹 已收进错题本';
+      if (fb.lostCoins > 0) {
+        badge = `🪙 -${fb.lostCoins} 金币`;
+      } else {
+        badge = this.mode === 'mistakes' ? '📝 留在错题本' : '🩹 收进错题本';
+      }
     }
 
     const titleText = isOk

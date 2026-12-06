@@ -15,7 +15,7 @@ function getTodayStr() {
 
 export function createDefaultState() {
   return {
-    version: 1,
+    version: 2,
     coins: 0,               // 当前可用金币
     frozenCoins: 0,         // 提现审核中冻结金币
     totalPaidYuan: 0,       // 家长已确认发放零花钱（元）
@@ -24,7 +24,7 @@ export function createDefaultState() {
     streak: 0,              // 当前连对次数
     bestStreak: 0,
     dailyDate: getTodayStr(),
-    dailyEarnedCoins: 0,    // 今日已赚金币
+    dailyEarnedCoins: 0,    // 今日净赚金币
     stats: {
       totalAnswered: 0,
       totalCorrect: 0,
@@ -37,10 +37,11 @@ export function createDefaultState() {
     settings: {
       parentPin: '1234',
       coinsPerYuan: 100,    // 默认 100 金币 = 1 元
-      dailyCoinCap: 100,    // 默认每日赚币上限 100 金币
-      baseCoinReward: 10,   // 答对一题基础奖励
+      dailyCoinCap: 0,      // 0 = 每日无上限
+      baseCoinReward: 5,    // 答对一题 +5 金币
+      wrongCoinPenalty: 5,  // 答错一题 -5 金币
       comboEvery: 5,        // 连对 5 题触发额外奖励
-      comboBonus: 20,       // 连击奖励金币
+      comboBonus: 0,        // 默认关闭连击加奖，保持严格对+5/错-5（家长可调）
       mathMaxNumber: 20,    // 数学最大数字（10 / 20 / 50 / 100）
       autoRead: true,       // 自动中文语音读题
       soundEnabled: true,   // 音效开关
@@ -60,6 +61,7 @@ class AppStore {
     this.state = this.load();
     this.listeners = new Set();
     this.ensureDailyReset();
+    this.save();
   }
 
   load() {
@@ -76,11 +78,23 @@ class AppStore {
   mergeWithDefaults(parsed) {
     const def = createDefaultState();
     if (!parsed || typeof parsed !== 'object') return def;
+
+    const mergedSettings = { ...def.settings, ...(parsed.settings || {}) };
+    // v1 -> v2 自动迁移为新规则：对+5、错-5、每日无上限、100币=1元
+    if ((parsed.version || 1) < 2) {
+      mergedSettings.coinsPerYuan = 100;
+      mergedSettings.dailyCoinCap = 0;
+      mergedSettings.baseCoinReward = 5;
+      mergedSettings.wrongCoinPenalty = 5;
+      mergedSettings.comboBonus = 0;
+    }
+
     return {
       ...def,
       ...parsed,
+      version: 2,
       stats: { ...def.stats, ...(parsed.stats || {}) },
-      settings: { ...def.settings, ...(parsed.settings || {}) },
+      settings: mergedSettings,
       wishes: Array.isArray(parsed.wishes) ? parsed.wishes : def.wishes,
       redemptions: Array.isArray(parsed.redemptions) ? parsed.redemptions : [],
       mistakes: Array.isArray(parsed.mistakes) ? parsed.mistakes : [],
@@ -127,7 +141,7 @@ class AppStore {
   }
 
   /**
-   * 记录一次答题结果，返回奖励/状态详情
+   * 记录一次答题结果，返回奖励/扣币/状态详情
    */
   recordAnswer({ question, isCorrect, isMistakeMode = false }) {
     this.ensureDailyReset();
@@ -139,6 +153,7 @@ class AppStore {
     if (question.subject === 'chinese') s.stats.cnAnswered += 1;
 
     let earnedCoins = 0;
+    let lostCoins = 0;
     let comboTriggered = false;
     let hitDailyCap = false;
     let energyRestored = false;
@@ -166,28 +181,41 @@ class AppStore {
         }
       }
 
-      // 计算金币与每日上限
-      const remainingCap = Math.max(0, cfg.dailyCoinCap - s.dailyEarnedCoins);
-      let rawReward = isMistakeMode ? Math.ceil(cfg.baseCoinReward / 2) : cfg.baseCoinReward;
-
-      if (!isMistakeMode && s.streak > 0 && s.streak % cfg.comboEvery === 0) {
+      // 每题答对 +baseCoinReward（默认 +5 金币）
+      let rawReward = Math.max(0, Number(cfg.baseCoinReward) || 5);
+      const comboBonus = Math.max(0, Number(cfg.comboBonus) || 0);
+      if (!isMistakeMode && comboBonus > 0 && s.streak > 0 && s.streak % cfg.comboEvery === 0) {
         comboTriggered = true;
-        rawReward += cfg.comboBonus;
+        rawReward += comboBonus;
       }
 
-      if (remainingCap > 0) {
-        earnedCoins = Math.min(rawReward, remainingCap);
+      const cap = Number(cfg.dailyCoinCap) || 0;
+      if (cap <= 0) {
+        // 每日无上限
+        earnedCoins = rawReward;
         s.coins += earnedCoins;
         s.dailyEarnedCoins += earnedCoins;
-        if (s.dailyEarnedCoins >= cfg.dailyCoinCap) {
+      } else {
+        const remainingCap = Math.max(0, cap - s.dailyEarnedCoins);
+        if (remainingCap > 0) {
+          earnedCoins = Math.min(rawReward, remainingCap);
+          s.coins += earnedCoins;
+          s.dailyEarnedCoins += earnedCoins;
+          if (s.dailyEarnedCoins >= cap) {
+            hitDailyCap = true;
+          }
+        } else {
           hitDailyCap = true;
         }
-      } else {
-        hitDailyCap = true;
       }
     } else {
-      // 答错：连击清零，普通闯关消耗 1 点体力并收录错题
+      // 答错：连击清零，扣除 wrongCoinPenalty（默认 -5 金币，最低扣到 0），普通闯关消耗 1 点体力并收录错题
       s.streak = 0;
+      const penalty = Math.max(0, Number(cfg.wrongCoinPenalty) || 0);
+      lostCoins = Math.min(s.coins, penalty);
+      s.coins = Math.max(0, s.coins - penalty);
+      s.dailyEarnedCoins = Math.max(0, s.dailyEarnedCoins - lostCoins);
+
       if (!isMistakeMode && s.energy > 0) {
         s.energy -= 1;
       }
@@ -197,6 +225,7 @@ class AppStore {
     this.save();
     return {
       earnedCoins,
+      lostCoins,
       comboTriggered,
       hitDailyCap,
       energyRestored,

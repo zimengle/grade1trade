@@ -230,19 +230,24 @@ function renderSettingsTab(s) {
       </div>
 
       <div class="form-group">
-        <label class="form-label" for="cfg-cap">☀️ 每日赚币上限（防沉迷护眼，单位：金币）</label>
-        <input id="cfg-cap" class="form-input" type="number" min="10" max="2000" step="10" value="${cfg.dailyCoinCap}" />
+        <label class="form-label" for="cfg-cap">☀️ 每日赚币上限（填 0 表示每日无上限）</label>
+        <input id="cfg-cap" class="form-input" type="number" min="0" max="2000" step="10" value="${cfg.dailyCoinCap}" />
       </div>
 
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
         <div class="form-group">
-          <label class="form-label" for="cfg-base">🪙 单题答对奖励</label>
+          <label class="form-label" for="cfg-base">🪙 答对一题加币</label>
           <input id="cfg-base" class="form-input" type="number" min="1" max="100" value="${cfg.baseCoinReward}" />
         </div>
         <div class="form-group">
-          <label class="form-label" for="cfg-combo">🔥 连对5题奖励</label>
-          <input id="cfg-combo" class="form-input" type="number" min="0" max="200" value="${cfg.comboBonus}" />
+          <label class="form-label" for="cfg-penalty">➖ 答错一题扣币</label>
+          <input id="cfg-penalty" class="form-input" type="number" min="0" max="100" value="${cfg.wrongCoinPenalty ?? 5}" />
         </div>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="cfg-combo">🔥 连对 5 题额外奖励（填 0 表示关闭）</label>
+        <input id="cfg-combo" class="form-input" type="number" min="0" max="200" value="${cfg.comboBonus}" />
       </div>
 
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
@@ -373,11 +378,18 @@ function bindDashboardActions(container) {
 
   // 保存规则
   container.querySelector('#btn-save-cfg')?.addEventListener('click', () => {
-    const coinsPerYuan = Math.max(10, Math.min(1000, Number(container.querySelector('#cfg-rate').value) || 100));
-    const dailyCoinCap = Math.max(10, Math.min(2000, Number(container.querySelector('#cfg-cap').value) || 100));
-    const baseCoinReward = Math.max(1, Math.min(100, Number(container.querySelector('#cfg-base').value) || 10));
-    const comboBonus = Math.max(0, Math.min(200, Number(container.querySelector('#cfg-combo').value) || 20));
-    store.updateSettings({ coinsPerYuan, dailyCoinCap, baseCoinReward, comboBonus });
+    const numOr = (sel, fallback) => {
+      const v = container.querySelector(sel)?.value;
+      if (v === '' || v === undefined || v === null) return fallback;
+      const n = Number(v);
+      return Number.isFinite(n) ? n : fallback;
+    };
+    const coinsPerYuan = Math.max(10, Math.min(1000, numOr('#cfg-rate', 100)));
+    const dailyCoinCap = Math.max(0, Math.min(2000, numOr('#cfg-cap', 0)));
+    const baseCoinReward = Math.max(1, Math.min(100, numOr('#cfg-base', 5)));
+    const wrongCoinPenalty = Math.max(0, Math.min(100, numOr('#cfg-penalty', 5)));
+    const comboBonus = Math.max(0, Math.min(200, numOr('#cfg-combo', 0)));
+    store.updateSettings({ coinsPerYuan, dailyCoinCap, baseCoinReward, wrongCoinPenalty, comboBonus });
     audio.playCorrect();
     showToast('💾 家长规则已保存生效！');
     renderDashboard(container);
